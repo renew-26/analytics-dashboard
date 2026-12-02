@@ -6,6 +6,7 @@ export interface MarginRow {
   subsidy: CompetitorSubsidy;
   product: Product;
   rentreSubsidy: number;
+  rentreSubsidyAtSurvey: number;
   subsidyDiff: number;
   estimatedMargin: number;
   estimatedMarginRate: number;
@@ -96,11 +97,15 @@ export function buildMarginRows(
         competitorSubsidy: s.subsidy,
         badDebtApplicable: s.bad_debt_applicable,
       });
+      // 조사일 기준 렌트리 지원금이 저장돼 있으면 그 값과 비교한다 — 지금 값과 비교하면
+      // 조사 이후 렌트리 정책 변동이 경쟁사 차이로 잘못 잡힌다.
+      const rentreAtSurvey = s.rentre_subsidy ?? rentreSubsidy;
       const row: MarginRow = {
         subsidy: s,
         product,
         rentreSubsidy,
-        subsidyDiff: calcSubsidyDiff(rentreSubsidy, s.subsidy),
+        rentreSubsidyAtSurvey: rentreAtSurvey,
+        subsidyDiff: calcSubsidyDiff(rentreAtSurvey, s.subsidy),
         estimatedMargin,
         estimatedMarginRate,
         rentreMarginRate: calcRentreMarginRate({
@@ -108,7 +113,7 @@ export function buildMarginRows(
           badDebt,
           effectiveSubsidy: rentreSubsidy,
         }),
-        competitorGivesMore: s.subsidy > rentreSubsidy,
+        competitorGivesMore: s.subsidy > rentreAtSurvey,
         otherPartnerSubsidy,
         otherPartnerName,
         otherPartnerMarginRate,

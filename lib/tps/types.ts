@@ -49,6 +49,13 @@ export interface CompetitorSubsidy {
   model_number: string | null;
   partner_name: string | null;
   subsidy: number;
+  // 시세조사 2차(메인 업체가 비교업체 금액을 듣고 다시 제시한 금액). 1차는 subsidy.
+  second_subsidy: number | null;
+  // 조사 일자(없으면 조사월만 있는 행). rentre_subsidy는 그날 기준 렌트리 지원금이고,
+  // rentre_subsidy_basis는 그 값의 출처('DW 2026-10-26' 또는 '시트').
+  survey_date: string | null;
+  rentre_subsidy: number | null;
+  rentre_subsidy_basis: string | null;
   management_type: string | null;
   survey_year: number;
   survey_month: number;
