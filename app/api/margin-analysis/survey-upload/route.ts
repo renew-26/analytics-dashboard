@@ -49,10 +49,51 @@ interface TpsSurveyEntry extends Record<string, unknown> {
   model_name: string;
   partner_name: string;
   subsidy: number;
+  second_subsidy: number | null;
+  survey_date: string | null;
+  rentre_subsidy: number | null;
+  rentre_subsidy_basis: string | null;
   subsidy_missing: boolean;
   subsidy_estimated: boolean;
   survey_year: number;
   survey_month: number;
+}
+
+// 적재 시트의 '2차 지원금' — 2차 상담을 안 한 행은 비어 있으므로 null로 둔다.
+function parseSecondSubsidy(value: unknown): number | null {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const num = typeof value === "number" ? value : Number(String(value).replace(/,/g, "").trim());
+  return Number.isFinite(num) ? num : null;
+}
+
+// '조사 일자'는 yyyy-mm-dd 문자열, 엑셀 날짜 시리얼, Date 중 하나로 온다. 비어 있으면 조사월만 있는 행이다.
+function parseSurveyDate(value: unknown): string | null {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  if (typeof value === "number") {
+    const ms = Math.round((value - 25569) * 86400 * 1000);
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+  const m = String(value).trim().match(/^(\d{4})[-./](\d{1,2})[-./](\d{1,2})/);
+  return m ? `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}` : null;
+}
+
+// 조사일 기준 렌트리 지원금과 그 출처. 업로드 파일을 만들 때 DW 스냅숏(없으면 조사 시트 값)으로 채워 둔다.
+function parseRentreAtSurvey(row: Record<string, unknown>) {
+  return {
+    survey_date: parseSurveyDate(row["조사 일자"]),
+    rentre_subsidy: parseSecondSubsidy(row["렌트리 지원금"]),
+    rentre_subsidy_basis: row["렌트리 지원금 기준"] ? String(row["렌트리 지원금 기준"]).trim() : null,
+  };
+}
+
+function surveyFields(entry: { second_subsidy: number | null; survey_date: string | null; rentre_subsidy: number | null; rentre_subsidy_basis: string | null }) {
+  return {
+    second_subsidy: entry.second_subsidy,
+    survey_date: entry.survey_date,
+    rentre_subsidy: entry.rentre_subsidy,
+    rentre_subsidy_basis: entry.rentre_subsidy_basis,
+  };
 }
 
 // 인터넷/유심 시트는 헤더명만 다를 뿐 구조가 같다(둘 다 통신사+상품명으로 tps 상품과 매칭한다).
@@ -78,7 +119,7 @@ function extractTpsSurveyRecords(rows: Record<string, unknown>[]): TpsSurveyEntr
     if (!telecom || !modelName || !partner || !surveyYear || !surveyMonth) continue;
 
     const { subsidy, estimated, missing } = computeInternetSubsidy(toInternetSubsidyRow(row));
-    records.push({ telecom, model_name: modelName, partner_name: partner, subsidy, subsidy_missing: missing, subsidy_estimated: estimated, survey_year: surveyYear, survey_month: surveyMonth });
+    records.push({ telecom, model_name: modelName, partner_name: partner, subsidy, second_subsidy: parseSecondSubsidy(row["2차 지원금"]), ...parseRentreAtSurvey(row), subsidy_missing: missing, subsidy_estimated: estimated, survey_year: surveyYear, survey_month: surveyMonth });
   }
   return records;
 }
@@ -88,6 +129,10 @@ interface ApplianceSurveyEntry {
   model_number: string;
   partner_name: string;
   subsidy: number;
+  second_subsidy: number | null;
+  survey_date: string | null;
+  rentre_subsidy: number | null;
+  rentre_subsidy_basis: string | null;
   contract_period: number | null;
   subsidy_missing: boolean;
   subsidy_estimated: boolean;
@@ -109,7 +154,7 @@ function extractApplianceSurveyRecords(rows: Record<string, unknown>[]): Applian
     // 가전 최종 시트엔 구성요소 컬럼이나 '추가 혜택' 텍스트 필드가 없어서 결측 시
     // 자동 보정이 불가능하고 바로 '미입력'으로 플래그된다 — 정상 동작.
     const { subsidy, estimated, missing } = computeApplianceSubsidy({ "지원금": row["경쟁사 총지원금"] });
-    records.push({ brand, model_number: modelNo, partner_name: partner, subsidy, contract_period: contractPeriod, subsidy_missing: missing, subsidy_estimated: estimated, survey_year: surveyYear, survey_month: surveyMonth });
+    records.push({ brand, model_number: modelNo, partner_name: partner, subsidy, second_subsidy: parseSecondSubsidy(row["2차 지원금"]), ...parseRentreAtSurvey(row), contract_period: contractPeriod, subsidy_missing: missing, subsidy_estimated: estimated, survey_year: surveyYear, survey_month: surveyMonth });
   }
   return records;
 }
@@ -162,7 +207,7 @@ export async function POST(req: NextRequest) {
           continue;
         }
         if (matched && record) {
-          records.push(record);
+          records.push({ ...record, ...surveyFields(entry) });
           const key = buildTpsIdentityKey({ telecom: tpsProducts.find(p => p.id === record.product_id)!.telecom, name: entry.model_name });
           const commission = tpsCommissionLookup.get(key);
           if (commission) {
@@ -178,7 +223,7 @@ export async function POST(req: NextRequest) {
             });
           }
         } else {
-          records.push(buildUnmatchedCompetitorRecord({ ...entry, model_number: entry.model_name }, "tps", entry.survey_year, entry.survey_month));
+          records.push({ ...buildUnmatchedCompetitorRecord({ ...entry, model_number: entry.model_name }, "tps", entry.survey_year, entry.survey_month), ...surveyFields(entry) });
           const targetTelecomCode = LABEL_TO_TELECOM[entry.telecom] ?? entry.telecom;
           const suggestions = suggestSimilarProducts(
             entry.model_name,
@@ -202,12 +247,12 @@ export async function POST(req: NextRequest) {
         if (matched && record) {
           // 유심 결합 지원금은 별도 카테고리로 저장한다 — 같은 tps 상품이라도 인터넷 단독
           // 지원금과는 다른 조사 대상이라 하나로 평균내면 안 된다.
-          records.push({ ...record, category: "usim" });
+          records.push({ ...record, category: "usim", ...surveyFields(entry) });
           // TPS 커미션(견적)은 유심 결합 여부에 따라 달라지는데 Redash #4622는 상품 단위로만
           // 구분되어 유심 결합분과 1:1 대응이 불명확하므로, marginEstimates는 인터넷 시트
           // 매칭분만 계산한다.
         } else {
-          records.push(buildUnmatchedCompetitorRecord({ ...entry, model_number: entry.model_name }, "usim", entry.survey_year, entry.survey_month));
+          records.push({ ...buildUnmatchedCompetitorRecord({ ...entry, model_number: entry.model_name }, "usim", entry.survey_year, entry.survey_month), ...surveyFields(entry) });
           const targetTelecomCode = LABEL_TO_TELECOM[entry.telecom] ?? entry.telecom;
           const suggestions = suggestSimilarProducts(
             entry.model_name,
@@ -233,7 +278,7 @@ export async function POST(req: NextRequest) {
           continue;
         }
         if (matched && record) {
-          records.push(record);
+          records.push({ ...record, ...surveyFields(entry) });
           const snapshot = applianceSnapshotLookup.get(record.product_id!);
           if (snapshot) {
             marginEstimates.push({
@@ -248,7 +293,7 @@ export async function POST(req: NextRequest) {
             });
           }
         } else {
-          records.push(buildUnmatchedCompetitorRecord(entry, "appliance", entry.survey_year, entry.survey_month));
+          records.push({ ...buildUnmatchedCompetitorRecord(entry, "appliance", entry.survey_year, entry.survey_month), ...surveyFields(entry) });
           const suggestions = suggestSimilarProducts(
             entry.model_number,
             applianceProducts

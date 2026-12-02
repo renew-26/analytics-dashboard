@@ -419,7 +419,10 @@ export function MarginAnalysisClient({
             <thead>
               <tr className="border-b border-gray-100 text-xs text-gray-500">
                 <th className="text-left py-2 px-4 font-medium">경쟁사</th>
-                <th className="text-right py-2 px-3 font-medium">경쟁사 지원금</th>
+                <th className="text-left py-2 px-3 font-medium">조사일</th>
+                <th className="text-right py-2 px-3 font-medium">조사일 렌트리 지원금</th>
+                <th className="text-right py-2 px-3 font-medium">1차 지원금</th>
+                <th className="text-right py-2 px-3 font-medium">2차 지원금</th>
                 <th className="text-right py-2 px-3 font-medium cursor-pointer select-none hover:text-gray-700"
                   onClick={() => handleSort('subsidyDiff')}
                   tabIndex={0}
@@ -459,10 +462,22 @@ export function MarginAnalysisClient({
                       <span className="ml-1.5 text-[10px] px-1 py-0.5 rounded bg-amber-50 text-amber-600">대손비 미적용</span>
                     )}
                   </td>
+                  <td className="py-2.5 px-3 text-gray-700">
+                    {r.subsidy.survey_date ?? <span className="text-gray-400">일자 없음</span>}
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-gray-700" title={r.subsidy.rentre_subsidy_basis ?? '현재 렌트리 지원금'}>
+                    {formatKRW(r.rentreSubsidyAtSurvey)}
+                    {r.subsidy.rentre_subsidy_basis && (
+                      <span className="ml-1 text-[10px] text-gray-400">{r.subsidy.rentre_subsidy_basis}</span>
+                    )}
+                  </td>
                   <td className={`py-2.5 px-3 text-right ${
                     r.subsidy.id === group.topSubsidySubsidyId && group.competitors.length > 1 ? 'text-amber-600 font-semibold' : ''
                   }`}>
                     {formatKRW(r.subsidy.subsidy)}
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-gray-700">
+                    {r.subsidy.second_subsidy != null ? formatKRW(r.subsidy.second_subsidy) : '-'}
                   </td>
                   <td className={`py-2.5 px-3 text-right font-medium ${r.subsidyDiff >= 0 ? 'text-blue-600' : 'text-red-600'}`}>
                     {formatSignedKRW(r.subsidyDiff)}

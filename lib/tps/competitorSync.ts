@@ -24,6 +24,11 @@ export interface CompetitorSubsidyInsert {
   model_number: string | null;
   partner_name: string;
   subsidy: number;
+  // 2차 제시액 — 조사 시트에 2차 상담이 있을 때만 채워진다. 마진 계산은 1차(subsidy)만 쓴다.
+  second_subsidy?: number | null;
+  survey_date?: string | null;
+  rentre_subsidy?: number | null;
+  rentre_subsidy_basis?: string | null;
   management_type: string | null;
   survey_year: number;
   survey_month: number;
@@ -140,7 +145,7 @@ export function buildUnmatchedCompetitorRecord(
 }
 
 export function dedupeCompetitorRecords(records: CompetitorSubsidyInsert[]): CompetitorSubsidyInsert[] {
-  const grouped = new Map<string, { record: CompetitorSubsidyInsert; subsidySum: number; count: number }>();
+  const grouped = new Map<string, { record: CompetitorSubsidyInsert; subsidySum: number; count: number; secondValues: number[] }>();
 
   for (const record of records) {
     const key = [
@@ -151,18 +156,28 @@ export function dedupeCompetitorRecords(records: CompetitorSubsidyInsert[]): Com
       record.survey_month,
     ].join("::");
 
+    const second = record.second_subsidy ?? null;
     const existing = grouped.get(key);
     if (existing) {
       existing.subsidySum += record.subsidy;
       existing.count += 1;
+      if (second !== null) existing.secondValues.push(second);
+      // 조사일·조사일 렌트리 지원금은 먼저 들어온 행이 비어 있을 때만 채운다
+      if (!existing.record.survey_date && record.survey_date) {
+        existing.record = { ...existing.record, survey_date: record.survey_date, rentre_subsidy: record.rentre_subsidy, rentre_subsidy_basis: record.rentre_subsidy_basis };
+      }
     } else {
-      grouped.set(key, { record, subsidySum: record.subsidy, count: 1 });
+      grouped.set(key, { record, subsidySum: record.subsidy, count: 1, secondValues: second !== null ? [second] : [] });
     }
   }
 
+  // 2차는 2차를 진행한 행끼리만 평균낸다 — 2차가 없는 행을 0으로 섞으면 금액이 깎인다.
   return Array.from(grouped.values()).map(g => ({
     ...g.record,
     subsidy: Math.round(g.subsidySum / g.count),
+    second_subsidy: g.secondValues.length > 0
+      ? Math.round(g.secondValues.reduce((a, b) => a + b, 0) / g.secondValues.length)
+      : null,
   }));
 }
 
