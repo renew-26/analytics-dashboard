@@ -31,6 +31,12 @@ export function parseSurveyPeriod(value: unknown): { survey_year: number; survey
   return { survey_year, survey_month };
 }
 
+// 적재 시트는 원본 탭을 수식으로 끌어오므로 참조가 깨지면 '#REF!' 같은 오류값이 셀에 남는다.
+// 그대로 두면 경쟁사·상품명이 '#REF!'로 저장되므로 빈 칸으로 본다 — 필수 칸이면 그 행은 건너뛴다.
+function isExcelError(value: unknown): boolean {
+  return typeof value === "string" && /^#(REF!|N\/A|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!)$/.test(value.trim());
+}
+
 export function parseSurveyExcel(buffer: ArrayBuffer): Record<string, SurveyRow[]> {
   const workbook = XLSX.read(buffer, { type: "array" });
   const result: Record<string, SurveyRow[]> = {};
@@ -50,7 +56,7 @@ export function parseSurveyExcel(buffer: ArrayBuffer): Record<string, SurveyRow[
     for (const row of allRows.slice(1)) {
       if (row.every(v => v === null || v === undefined)) continue;
       const record: Record<string, unknown> = {};
-      headers.forEach((h, i) => { record[h] = row[i] ?? null; });
+      headers.forEach((h, i) => { record[h] = isExcelError(row[i]) ? null : row[i] ?? null; });
 
       const period = parseSurveyPeriod(record["조사월"]);
       if (!period) continue;

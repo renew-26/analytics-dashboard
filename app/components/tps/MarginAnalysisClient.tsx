@@ -465,7 +465,7 @@ export function MarginAnalysisClient({
                   <td className="py-2.5 px-3 text-gray-700">
                     {r.subsidy.survey_date ?? <span className="text-gray-400">일자 없음</span>}
                   </td>
-                  <td className="py-2.5 px-3 text-right text-gray-700" title={r.subsidy.rentre_subsidy_basis ?? '현재 렌트리 지원금'}>
+                  <td className="py-2.5 px-3 text-right text-gray-700" title={r.subsidy.rentre_subsidy_basis ?? (r.subsidy.rentre_subsidy != null ? '조사 시트' : '현재 렌트리 지원금')}>
                     {formatKRW(r.rentreSubsidyAtSurvey)}
                     {r.subsidy.rentre_subsidy_basis && (
                       <span className="ml-1 text-[10px] text-gray-400">{r.subsidy.rentre_subsidy_basis}</span>
